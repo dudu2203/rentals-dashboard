@@ -1,8 +1,0 @@
-// להוסיף בתוך:  match /databases/{database}/documents { ... }
-// של כללי Firestore בפרויקט cash-control-f2fcf, בלי לשנות את הכללים הקיימים.
-// רק המיילים ברשימה יכולים לקרוא ולכתוב את נתוני השכירויות.
-
-    match /rentals/{doc} {
-      allow read, write: if request.auth != null
-        && request.auth.token.email in ['EMAIL_HERE'];
-    }
