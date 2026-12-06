@@ -14,7 +14,7 @@ const COL = 'rentals';                       // הקולקציה היחידה ש
 const DEMO = new URLSearchParams(location.search).has('demo'); // מצב מקומי — בלי ענן
 const CPI_CODE = 120010;                     // מדד המחירים לצרכן - כללי
 const CBS = 'https://api.cbs.gov.il/index/data';
-const DEFAULT_SETTINGS = { defaultBase: 'file', fileBaseYm: '2024-07', freq: 'monthly', floor: true, warnDays: 90 };
+const DEFAULT_SETTINGS = { defaultBase: 'file', fileBaseYm: '2024-07', freq: 'monthly', floor: true, warnDays: 90, alertMonths: 12 };
 
 // ---------- מצב ----------
 const S = {
@@ -237,7 +237,7 @@ function eventsOf(p) {
     if (daysToDate < 0) lvl = e.date === fe ? 'expired' : 'done';
     else if (days < 0) lvl = 'overdue';
     else if (days <= S.settings.warnDays) lvl = 'crit';
-    else if (days <= (p.alertDays || 365)) lvl = 'warn';
+    else if (e.date <= addMonthsISO(t, S.settings.alertMonths || 12)) lvl = 'warn';
     else lvl = 'later';
     return { ...e, days, daysToDate, lvl };
   }).filter(e => e.lvl !== 'done');
@@ -568,7 +568,7 @@ const FIELDS = [
     ['contractDate', 'תאריך חוזה', 'date'], ['entryDate', 'כניסה לנכס', 'date'], ['contractEnd', 'סיום תקופת חוזה', 'date'],
     ['optionStart', 'תחילת אופציה', 'date'], ['optionEnd', 'סיום אופציה (סוף ההסכם)', 'date'],
     ['noticeMonths', 'הודעה מראש (חודשים)', 'number'], ['optionNotice', 'הודעת אופציה', 'select', ['', 'חיובית', 'שלילית', 'אין אופציה']],
-    ['alertDays', 'להתריע (ימים לפני)', 'number'], ['endNotice', 'התראה לפני סיום לפי ההסכם', 'text', null, 'wide'],
+    ['endNotice', 'התראה לפני סיום לפי ההסכם', 'text', null, 'wide'],
   ]],
   ['כספים', [
     ['rent', 'דמי שכירות חודשיים', 'number'], ['mgmtFee', 'דמי ניהול חודשיים', 'number'],
@@ -669,11 +669,11 @@ $('#btnAdd').onclick = () => openEditor(null);
 $('#btnSettings').onclick = () => {
   const s = S.settings;
   $$('input[name=sBase]').forEach(r => r.checked = r.value === s.defaultBase);
-  $('#sFileYm').value = s.fileBaseYm; $('#sFreq').value = s.freq; $('#sFloor').checked = s.floor; $('#sWarn').value = s.warnDays;
+  $('#sFileYm').value = s.fileBaseYm; $('#sFreq').value = s.freq; $('#sFloor').checked = s.floor; $('#sWarn').value = s.warnDays; $('#sMonths').value = s.alertMonths || 12;
   $('#settings').showModal();
 };
 $('#sSave').onclick = async () => {
-  S.settings = { defaultBase: $$('input[name=sBase]').find(r => r.checked)?.value || 'file', fileBaseYm: $('#sFileYm').value || DEFAULT_SETTINGS.fileBaseYm, freq: $('#sFreq').value, floor: $('#sFloor').checked, warnDays: +$('#sWarn').value || 90 };
+  S.settings = { defaultBase: $$('input[name=sBase]').find(r => r.checked)?.value || 'file', fileBaseYm: $('#sFileYm').value || DEFAULT_SETTINGS.fileBaseYm, freq: $('#sFreq').value, floor: $('#sFloor').checked, warnDays: +$('#sWarn').value || 90, alertMonths: +$('#sMonths').value || 12 };
   if (await safeSave(() => Store.saveSettings())) { $('#settings').close(); renderAll(); toast('ההגדרות נשמרו'); }
 };
 
