@@ -1,0 +1,46 @@
+name: התראות יומיות
+
+on:
+  schedule:
+    - cron: '0 5 * * *'   # כל יום ב-05:00 UTC = 07:00/08:00 בישראל
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'לשלוח התראת בדיקה לכל המכשירים והמיילים'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'בדיקה בלי לשלוח ובלי לכתוב'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write   # כדי לשמור את התזמון פעיל (GitHub מכבה תזמונים אחרי 60 יום בלי פעילות)
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: notifier/package-lock.json
+      - run: npm ci
+        working-directory: notifier
+      - run: node notifier/notify.mjs
+        env:
+          BOT_EMAIL: ${{ vars.BOT_EMAIL }}
+          BOT_PASSWORD: ${{ secrets.BOT_PASSWORD }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          GMAIL_USER: ${{ vars.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          TEST: ${{ inputs.test }}
+          DRY_RUN: ${{ inputs.dry_run }}
+      - name: שמירת התזמון פעיל
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/notify.yml/enable" || true
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -200,48 +200,9 @@ function calcCpi(p) {
 }
 function currentRent(p) { const c = calcCpi(p); return c && c.ok ? c.newRent : p.rent; }
 
-function statusOf(p) {
-  const t = todayISO();
-  if (p.owned) return { k: 'owned', l: 'בבעלות', c: 'info' };
-  if (p.ended) return { k: 'ended', l: 'הסתיים', c: '' };
-  if (p.rent == null && !p.contractEnd && !p.optionEnd) return { k: 'missing', l: 'חסר מידע', c: '' };
-  if (p.contractEnd && t <= p.contractEnd) return { k: 'contract', l: 'בתקופת חוזה', c: 'good' };
-  if (p.optionEnd && t <= p.optionEnd) return { k: 'option', l: 'בתקופת אופציה', c: 'good' };
-  if (p.contractEnd || p.optionEnd) return { k: 'expired', l: 'פג תוקף', c: 'crit' };
-  return { k: 'nodate', l: 'ללא תאריך סיום', c: 'warn' };
-}
-const finalEnd = p => [p.contractEnd, p.optionEnd].filter(Boolean).sort().pop() || null;
-
-function eventsOf(p) {
-  if (p.owned || p.ended) return [];
-  const t = todayISO(), ev = [];
-  const nm = p.noticeMonths;
-  const hasOpt = p.optionEnd && p.contractEnd && p.optionEnd > p.contractEnd;
-  if (p.contractEnd) {
-    const deadline = nm ? addMonthsISO(p.contractEnd, -nm) : null;
-    let action;
-    if (hasOpt) action = p.optionNotice === 'חיובית' ? `יש לשלוח הודעת מימוש אופציה עד ${fmtDate(deadline)}` :
-      p.optionNotice === 'שלילית' ? `האופציה מתחדשת אוטומטית. כדי לא להמשיך, צריך להודיע עד ${fmtDate(deadline)}` : 'לבדוק את תנאי מימוש האופציה';
-    else action = deadline ? `סוף ההסכם. החלטה על המשך או יציאה עד ${fmtDate(deadline)}` : 'סוף ההסכם, אין אופציה';
-    ev.push({ p, type: hasOpt ? 'סיום תקופת חוזה (מעבר לאופציה)' : 'סיום הסכם', date: p.contractEnd, deadline, action });
-  }
-  if (hasOpt || (p.optionEnd && !p.contractEnd)) {
-    const deadline = nm ? addMonthsISO(p.optionEnd, -nm) : null;
-    ev.push({ p, type: 'סיום תקופת האופציה', date: p.optionEnd, deadline, action: deadline ? `סוף ההסכם כולל אופציות. משא ומתן על חוזה חדש עד ${fmtDate(deadline)}` : 'סוף ההסכם כולל אופציות' });
-  }
-  const fe = finalEnd(p);
-  return ev.map(e => {
-    const key = e.deadline && e.deadline < e.date ? e.deadline : e.date;
-    const days = daysBetween(t, key), daysToDate = daysBetween(t, e.date);
-    let lvl;
-    if (daysToDate < 0) lvl = e.date === fe ? 'expired' : 'done';
-    else if (days < 0) lvl = 'overdue';
-    else if (days <= S.settings.warnDays) lvl = 'crit';
-    else if (e.date <= addMonthsISO(t, S.settings.alertMonths || 12)) lvl = 'warn';
-    else lvl = 'later';
-    return { ...e, days, daysToDate, lvl };
-  }).filter(e => e.lvl !== 'done');
-}
+const statusOf = p => AlertsCore.statusOf(p, todayISO());
+const finalEnd = AlertsCore.finalEnd;
+const eventsOf = p => AlertsCore.eventsOf(p, S.settings, todayISO());
 
 // ---------- סינון ----------
 function filtered() {
@@ -288,10 +249,13 @@ function renderCpiChip() {
   const c = S.cpi;
   if (!c) { $('#cpiChip').innerHTML = 'מדד: עדיין לא נבדק'; return; }
   const [v, base] = c.raw[c.latest];
-  $('#cpiChip').innerHTML = `מדד ${ymLabel(c.latest)}: <b>${v}</b> <span>(בסיס ${esc(base)})</span> · נבדק ${new Date(c.lastChecked).toLocaleDateString('he-IL')}`;
+  $('#cpiChip').innerHTML = `מדד המחירים לצרכן<b>${v}</b>${ymLabel(c.latest)} · בסיס ${esc(base)}<br>נבדק ${new Date(c.lastChecked).toLocaleDateString('he-IL')}`;
 }
 
-function kpi(lbl, val, note = '', cls = '') { return `<div class="kpi ${cls}"><div class="lbl">${lbl}</div><div class="val">${val}</div>${note ? `<div class="note">${note}</div>` : ''}</div>`; }
+// kpi(תווית, ערך, הערה, אייקון, צבע, מחלקת-הערה)
+function kpi(lbl, val, note = '', icon = 'chart-bar', color = 'blue', noteCls = '') {
+  return `<div class="kpi"><div class="ico c-${color}"><i class="ti ti-${icon}"></i></div><div class="lbl">${lbl}</div><div class="val">${val}</div>${note ? `<div class="note ${noteCls}">${note}</div>` : '<div></div>'}</div>`;
+}
 
 function renderOverview(list) {
   const active = list.filter(p => !p.owned && !p.ended && p.rent != null);
@@ -304,14 +268,16 @@ function renderOverview(list) {
   const urgent = ev.filter(e => e.lvl === 'crit' || e.lvl === 'overdue').length;
   const expired = list.filter(p => statusOf(p).k === 'expired').length;
   const missing = list.filter(p => (p.issues || []).length).length;
+  const inYear = ev.filter(e => ['warn', 'crit', 'overdue'].includes(e.lvl)).length;
   $('#kpis').innerHTML =
-    kpi('נכסים בשכירות', numf(active.length), `${list.filter(p => p.owned).length} בבעלות · ${list.length} סה"כ`) +
-    kpi('שכירות חודשית, מעודכנת למדד', nis(curSum), `בסיס ${nis(baseSum)} · ${pct(baseSum ? curSum / baseSum - 1 : 0)}`) +
-    kpi('דמי ניהול חודשיים', nis(mgmt)) +
-    kpi('עלות שנתית כוללת', nis((curSum + mgmt) * 12), 'שכירות מעודכנת + דמי ניהול') +
-    kpi('ממוצע ₪ למ"ר', nis(sqm), `${withArea.length} נכסים עם שטח`) +
-    kpi('התראות דחופות', numf(urgent), `${expired} חוזים שפגו`, urgent ? 'alert' : '') +
-    kpi('נכסים עם נתונים חסרים', numf(missing));
+    kpi('שכירות חודשית, מעודכנת למדד', nis(curSum), `${curSum >= baseSum ? '▲' : '▼'} ${pct(baseSum ? curSum / baseSum - 1 : 0)} מול בסיס ${nis(baseSum)}`, 'cash', 'blue', curSum > baseSum ? 'up' : '') +
+    kpi('עלות שנתית כוללת', nis((curSum + mgmt) * 12), `כולל דמי ניהול ${nis(mgmt)} לחודש`, 'calendar-dollar', 'violet') +
+    kpi(`התראות ב-${S.settings.alertMonths || 12} חודשים`, numf(inYear), urgent ? `${urgent} דחופות · ${expired} חוזים שפגו` : `${expired} חוזים שפגו`, 'alarm', 'orange', urgent ? 'up' : '') +
+    kpi('נכסים בשכירות', numf(active.length), `${list.filter(p => p.owned).length} בבעלות · ${list.length} סה"כ`, 'building', 'green') +
+    kpi('ממוצע ₪ למ"ר', nis(sqm), `${withArea.length} נכסים עם שטח`, 'ruler-measure', 'pink') +
+    kpi('נתונים לבדיקה', numf(missing), missing ? 'נכסים עם נתונים חסרים' : 'הכל תקין', 'alert-triangle', missing ? 'red' : 'green');
+  renderTimeline(list);
+  renderNextUp(ev);
 
   const ink = cssVar('--text-2'), grid = cssVar('--grid'), s1 = cssVar('--series-1'), s2 = cssVar('--series-2');
   Chart.defaults.font.family = 'Rubik, system-ui, sans-serif';
@@ -371,7 +337,69 @@ function renderOverview(list) {
   });
 
   const n = {}; list.filter(p => !p.owned).forEach(p => { const k = p.optionNotice || 'לא צוין'; n[k] = (n[k] || 0) + 1; });
-  $('#noticeSplit').innerHTML = Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="pill"><b>${v}</b>${esc(k)}</div>`).join('');
+  const nc = { 'שלילית': 'blue', 'חיובית': 'orange', 'אין אופציה': 'violet' };
+  $('#noticeSplit').innerHTML = Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="pill c-${nc[k] || 'pink'}"><b>${v}</b>${esc(k)}</div>`).join('');
+}
+
+// ---------- ציר זמן (גאנט) ----------
+function renderTimeline(list) {
+  const t = todayISO();
+  const rows = list.filter(p => !p.owned && !p.ended && (p.contractEnd || p.optionEnd));
+  if (!rows.length) { $('#timeline').innerHTML = '<p class="empty">אין נכסים עם תאריכי סיום</p>'; return; }
+  const sortBy = $('#tlSort').value;
+  // לפי סיום קרוב: קודם מה שעוד פעיל (הסיום הקרוב ראשון), ובסוף חוזים שפגו
+  const endKey = p => { const n = nextEnd(p); return n >= t ? '0' + n : '1' + (9999 - +n.slice(0, 4)) + n; };
+  rows.sort(sortBy === 'branch' ? (a, b) => String(a.branch).localeCompare(String(b.branch), 'he', { numeric: true })
+    : (a, b) => endKey(a) < endKey(b) ? -1 : 1);
+  const y0 = +t.slice(0, 4) - 2;
+  const yMaxRaw = Math.max(...rows.map(p => +(finalEnd(p) || t).slice(0, 4))) + 1;
+  const y1 = Math.min(Math.max(yMaxRaw, y0 + 8), y0 + 20);
+  const t0 = Date.UTC(y0, 0, 1), t1 = Date.UTC(y1, 0, 1);
+  const pos = iso => Math.max(0, Math.min(100, (Date.parse(iso) - t0) / (t1 - t0) * 100));
+  const years = []; for (let y = y0; y <= y1; y++) years.push(y);
+  const grid = years.map(y => `<div class="tl-grid" style="right:${pos(y + '-01-01')}%"></div>`).join('');
+  const today = `<div class="tl-today" style="right:${pos(t)}%"></div>`;
+  const axis = years.slice(0, -1).map(y => `<span style="right:${pos(y + '-07-01')}%">${y}</span>`).join('');
+  let names = '', bars = '';
+  rows.forEach(p => {
+    const start = p.contractDate || p.entryDate || p.indexDate || `${y0}-01-01`;
+    const hasOpt = p.optionEnd && p.contractEnd && p.optionEnd > p.contractEnd;
+    const st = statusOf(p);
+    const x = st.k === 'expired' ? ' x' : '';
+    let b = '';
+    const seg = (from, to, cls, label) => {
+      const r = pos(from), w = pos(to) - r;
+      if (w <= 0) return '';
+      return `<div class="tl-bar ${cls}${x}" style="right:${r}%;width:${w}%" data-tip="${esc(label)}"></div>`;
+    };
+    if (p.contractEnd) b += seg(start, p.contractEnd, 'c', `תקופת חוזה עד ${fmtDate(p.contractEnd)}`);
+    if (hasOpt) b += seg(p.contractEnd, p.optionEnd, 'o', `אופציה ${fmtDate(p.contractEnd)} – ${fmtDate(p.optionEnd)}`);
+    else if (!p.contractEnd && p.optionEnd) b += seg(start, p.optionEnd, 'o', `עד ${fmtDate(p.optionEnd)}`);
+    eventsOf(p).forEach(e => { if (e.deadline && e.deadline >= `${y0}-01-01` && e.lvl !== 'expired') b += `<div class="tl-dot" style="right:${pos(e.deadline)}%" data-tip="${esc('מועד אחרון להודעה: ' + fmtDate(e.deadline))}"></div>`; });
+    names += `<div class="tl-name" data-id="${p.id}" title="${esc(p.address || '')}"><b>${esc(p.branch)}</b>${esc(p.name)}</div>`;
+    bars += `<div class="tl-row" data-id="${p.id}">${grid}${today}${b}</div>`;
+  });
+  $('#timeline').innerHTML = `<div class="tl"><div class="tl-head"></div><div class="tl-axis tl-head">${axis}</div><div>${names}</div><div>${bars}</div></div>`;
+}
+function nextEnd(p) { const t = todayISO(); return [p.contractEnd, p.optionEnd].filter(d => d && d >= t).sort()[0] || finalEnd(p); }
+$('#tlSort').onchange = () => renderTimeline(filtered());
+$('#timeline').addEventListener('click', e => { const r = e.target.closest('[data-id]'); if (r) openEditor(r.dataset.id); });
+(() => {
+  const tip = document.createElement('div'); tip.className = 'tl-tip'; tip.hidden = true; document.body.appendChild(tip);
+  $('#timeline').addEventListener('mousemove', e => {
+    const el = e.target.closest('[data-tip]');
+    if (!el) { tip.hidden = true; return; }
+    const row = el.closest('.tl-row'), p = S.props.find(x => x.id === row?.dataset.id);
+    tip.innerHTML = `<b>${esc(p ? p.branch + ' ' + p.name : '')}</b><br>${esc(el.dataset.tip)}`;
+    tip.hidden = false; tip.style.left = Math.min(e.clientX + 12, innerWidth - 290) + 'px'; tip.style.top = e.clientY + 14 + 'px';
+  });
+  $('#timeline').addEventListener('mouseleave', () => tip.hidden = true);
+})();
+
+function renderNextUp(ev) {
+  const order = { overdue: 0, crit: 1, warn: 2 };
+  const top = ev.filter(e => e.lvl in order).sort((a, b) => order[a.lvl] - order[b.lvl] || a.days - b.days).slice(0, 5);
+  $('#nextUp').innerHTML = top.length ? top.map(alertHtml).join('') : `<div class="empty"><i class="ti ti-circle-check"></i>אין אירועים בחלון ההתראות</div>`;
 }
 function avgLinePlugin(avg) {
   return { id: 'avgLine', afterDatasetsDraw(ch) {
@@ -387,7 +415,7 @@ function drawChart(id, cfg) {
 
 // ---------- טבלת נכסים ----------
 const COLS = [
-  { k: 'branch', l: 'סניף', v: p => +p.branch || p.branch },
+  { k: 'branch', l: 'סניף', v: p => +p.branch || p.branch, f: v => `<span class="branch-no">${esc(v)}</span>` },
   { k: 'name', l: 'שם', v: p => p.name },
   { k: 'city', l: 'עיר', v: p => p.city },
   { k: 'address', l: 'כתובת', v: p => p.address },
@@ -440,6 +468,16 @@ $('#propTable').addEventListener('click', e => {
 
 // ---------- התראות ----------
 const LVL = { overdue: ['crit', 'עבר המועד להודעה'], crit: ['crit', 'דחוף'], warn: ['warn', 'מתקרב'], later: ['info', 'רחוק'], expired: ['', 'פג תוקף'] };
+function alertHtml(e) {
+  const [cls, lbl] = LVL[e.lvl];
+  const daysTxt = e.lvl === 'expired' ? `<b>${numf(-e.daysToDate)}</b><span>ימים מאז</span>` :
+    e.lvl === 'overdue' ? `<b>${numf(e.daysToDate)}</b><span>ימים לסיום</span>` : `<b>${numf(e.days)}</b><span>${e.deadline && e.deadline < e.date ? 'ימים להודעה' : 'ימים לסיום'}</span>`;
+  return `<div class="al ${cls} ${e.lvl === 'expired' ? 'past' : ''}" data-id="${e.p.id}">
+    <div class="days">${daysTxt}</div>
+    <div class="what"><b>${esc(e.p.branch)} ${esc(e.p.name)}</b> · ${esc(e.type)} · ${fmtDate(e.date)}<div>${esc(e.lvl === 'expired' ? 'תקופת ההסכם הסתיימה. צריך לעדכן חוזה חדש או לסמן את ההסכם כהסתיים.' : e.action)}</div></div>
+    <span class="st ${cls}">${lbl}</span></div>`;
+}
+$('#nextUp').addEventListener('click', e => { const a = e.target.closest('[data-id]'); if (a) openEditor(a.dataset.id); });
 function renderAlerts(list) {
   const showAll = $('#aShowAll').checked, showExp = $('#aShowExpired').checked;
   const order = { overdue: 0, crit: 1, warn: 2, later: 3, expired: 4 };
@@ -447,15 +485,7 @@ function renderAlerts(list) {
     .sort((a, b) => order[a.lvl] - order[b.lvl] || (a.lvl === 'expired' ? b.days - a.days : a.days - b.days));
   const urgent = S.props.flatMap(eventsOf).filter(e => e.lvl === 'crit' || e.lvl === 'overdue').length;
   $('#alertBadge').hidden = !urgent; $('#alertBadge').textContent = urgent;
-  $('#alertsList').innerHTML = ev.length ? ev.map(e => {
-    const [cls, lbl] = LVL[e.lvl];
-    const daysTxt = e.lvl === 'expired' ? `<b>${numf(-e.daysToDate)}</b><span>ימים מאז הסיום</span>` :
-      e.lvl === 'overdue' ? `<b>${numf(e.daysToDate)}</b><span>ימים עד הסיום</span>` : `<b>${numf(e.days)}</b><span>ימים ${e.deadline && e.deadline < e.date ? 'עד מועד ההודעה' : 'עד הסיום'}</span>`;
-    return `<div class="al ${cls} ${e.lvl === 'expired' ? 'past' : ''}" data-id="${e.p.id}">
-      <div class="days">${daysTxt}</div>
-      <div class="what"><b>${esc(e.p.branch)} ${esc(e.p.name)}</b> · ${esc(e.type)} · ${fmtDate(e.date)}<div>${esc(e.lvl === 'expired' ? 'תקופת ההסכם הסתיימה. צריך לעדכן חוזה חדש או לסמן את ההסכם כהסתיים.' : e.action)}</div></div>
-      <span class="st ${cls}">${lbl}</span></div>`;
-  }).join('') : '<p class="muted">אין התראות לפי הסינון הנוכחי.</p>';
+  $('#alertsList').innerHTML = ev.length ? ev.map(alertHtml).join('') : `<div class="empty"><i class="ti ti-circle-check"></i>אין התראות לפי הסינון הנוכחי</div>`;
   const iss = list.filter(p => (p.issues || []).length);
   $('#issuesList').innerHTML = iss.length ? iss.map(p => `<div class="issue" data-id="${p.id}"><b>${esc(p.branch)} ${esc(p.name)}</b><span class="flag">${p.issues.map(esc).join(' · ')}</span></div>`).join('') : '<p class="muted">אין.</p>';
 }
@@ -470,10 +500,10 @@ function renderCpiTab(list) {
   const on = rows.filter(x => x.r && x.r.ok);
   const base = on.reduce((s, x) => s + x.r.baseRent, 0), cur = on.reduce((s, x) => s + x.r.newRent, 0);
   $('#cpiKpis').innerHTML =
-    kpi('מדד אחרון', c ? c.raw[c.latest][0] : '—', c ? `${ymLabel(c.latest)} · בסיס ${esc(c.latestBase)}` : 'לא נבדק') +
-    kpi('שכירות בסיס (צמודים)', nis(base), `${on.length} נכסים צמודים`) +
-    kpi('שכירות מעודכנת', nis(cur), pct(base ? cur / base - 1 : 0) + ' מהבסיס') +
-    kpi('תוספת חודשית', nis(cur - base), 'תוספת שנתית ' + nis((cur - base) * 12));
+    kpi('מדד אחרון', c ? c.raw[c.latest][0] : '—', c ? `${ymLabel(c.latest)} · בסיס ${esc(c.latestBase)}` : 'לא נבדק', 'chart-line', 'violet') +
+    kpi('שכירות בסיס (צמודים)', nis(base), `${on.length} נכסים צמודים`, 'cash', 'blue') +
+    kpi('שכירות מעודכנת', nis(cur), pct(base ? cur / base - 1 : 0) + ' מהבסיס', 'trending-up', 'orange', cur > base ? 'up' : '') +
+    kpi('תוספת חודשית', nis(cur - base), 'תוספת שנתית ' + nis((cur - base) * 12), 'plus', 'red');
   $('#cpiExplain').textContent = `שכירות מעודכנת = שכירות בסיס × (מדד בתאריך העדכון ÷ מדד הבסיס). ברירת המחדל למדד הבסיס היא ${S.settings.defaultBase === 'file' ? ymLabel(S.settings.fileBaseYm) : 'המדד שהיה ידוע ב"ת. הצמדה" של כל נכס'}. בתדירות רבעונית או שנתית, העדכון נעשה רק כשמגיע מועד העדכון הבא. שינויים בטבלה נשמרים מיד.`;
   const CC = [
     { k: 'branch', l: 'סניף', v: x => +x.p.branch || x.p.branch },
@@ -669,11 +699,12 @@ $('#btnAdd').onclick = () => openEditor(null);
 $('#btnSettings').onclick = () => {
   const s = S.settings;
   $$('input[name=sBase]').forEach(r => r.checked = r.value === s.defaultBase);
-  $('#sFileYm').value = s.fileBaseYm; $('#sFreq').value = s.freq; $('#sFloor').checked = s.floor; $('#sWarn').value = s.warnDays; $('#sMonths').value = s.alertMonths || 12;
+  $('#sFileYm').value = s.fileBaseYm; $('#sFreq').value = s.freq; $('#sFloor').checked = s.floor; $('#sWarn').value = s.warnDays; $('#sMonths').value = s.alertMonths || 12; $('#sEmails').value = (s.notifyEmails || []).join(', ');
   $('#settings').showModal();
 };
 $('#sSave').onclick = async () => {
-  S.settings = { defaultBase: $$('input[name=sBase]').find(r => r.checked)?.value || 'file', fileBaseYm: $('#sFileYm').value || DEFAULT_SETTINGS.fileBaseYm, freq: $('#sFreq').value, floor: $('#sFloor').checked, warnDays: +$('#sWarn').value || 90, alertMonths: +$('#sMonths').value || 12 };
+  S.settings = { defaultBase: $$('input[name=sBase]').find(r => r.checked)?.value || 'file', fileBaseYm: $('#sFileYm').value || DEFAULT_SETTINGS.fileBaseYm, freq: $('#sFreq').value, floor: $('#sFloor').checked, warnDays: +$('#sWarn').value || 90, alertMonths: +$('#sMonths').value || 12,
+    notifyEmails: $('#sEmails').value.split(/[,;\s]+/).map(x => x.trim()).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) };
   if (await safeSave(() => Store.saveSettings())) { $('#settings').close(); renderAll(); toast('ההגדרות נשמרו'); }
 };
 
@@ -723,15 +754,76 @@ $('#btnExport').onclick = () => {
 };
 
 // ---------- ניווט ופילטרים ----------
-$$('.tabs button').forEach(b => b.onclick = () => {
-  S.tab = b.dataset.tab; lsSet('rentals-tab', S.tab);
-  $$('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  $$('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + S.tab));
-});
+const TAB_TITLES = { overview: ['סקירה', 'תמונת מצב של כל הנכסים'], props: ['נכסים', 'כל פרטי החוזים, עם עריכה'], alerts: ['התראות', 'סיומי חוזים ואופציות ומועדי הודעה'], cpi: ['הצמדה למדד', 'עדכון שכירות לפי מדד המחירים לצרכן'] };
+function goTab(tab) {
+  S.tab = tab; lsSet('rentals-tab', tab);
+  $$('.side-nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+  $$('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + tab));
+  $('#pageTitle').textContent = TAB_TITLES[tab][0]; $('#pageSub').textContent = TAB_TITLES[tab][1];
+  scrollTo(0, 0);
+  Object.values(S.charts).forEach(c => c.resize());
+}
+$$('.side-nav button').forEach(b => b.onclick = () => goTab(b.dataset.tab));
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) goTab(g.dataset.goto); });
 const fmap = { fSearch: 'q', fCity: 'city', fStatus: 'status', fPay: 'pay', fNotice: 'notice' };
 Object.entries(fmap).forEach(([id, k]) => $('#' + id).addEventListener('input', e => { S.filters[k] = e.target.value; renderAll(); }));
 $('#fClear').onclick = () => { Object.entries(fmap).forEach(([id, k]) => { $('#' + id).value = ''; S.filters[k] = ''; }); renderAll(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderAll());
+
+// ---------- אפליקציה במסך הבית + התראות Push ----------
+const VAPID_PUBLIC = 'BERuj--NO4Pgz_g-vp6SAnFzfDcdvScK3cAEiHx7dgRzbWA7bRvJJiiBXBjlwGVu2RzfFc4HraO2SBykoz6ITpA';
+let swReg = null, installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+async function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  try { swReg = await navigator.serviceWorker.register('sw.js'); } catch (e) { console.warn('SW', e); }
+  if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+}
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function b64ToU8(s) { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+async function currentSub() { try { return swReg && await swReg.pushManager.getSubscription(); } catch { return null; } }
+
+$('#btnPush').onclick = async () => {
+  const sub = await currentSub();
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let html = '';
+  if (isIOS() && !isStandalone()) {
+    html = `<div class="note-box">באייפון, התראות עובדות רק מהאייקון במסך הבית.</div>
+      <ol class="steps"><li>לוחצים על כפתור השיתוף <i class="ti ti-share"></i> בתחתית Safari</li><li>בוחרים "הוספה למסך הבית"</li><li>פותחים את "שכירויות" מהאייקון, ושם לוחצים שוב על <i class="ti ti-bell-ringing"></i></li></ol>`;
+    $('#pushGo').hidden = true;
+  } else if (!supported) {
+    html = '<p>הדפדפן הזה לא תומך בהתראות. נסה מ-Chrome או מהאייקון במסך הבית.</p>'; $('#pushGo').hidden = true;
+  } else {
+    const on = sub && Notification.permission === 'granted';
+    html = on ? `<div class="note-box"><i class="ti ti-circle-check"></i> ההתראות פעילות במכשיר הזה.</div>` :
+      Notification.permission === 'denied' ? '<p class="err">ההתראות חסומות בהגדרות הדפדפן. צריך לאשר אותן בהגדרות האתר, ואז לנסות שוב.</p>' :
+      '<p>אחרי ההפעלה תקבל התראה לטלפון 12 חודשים לפני סיום חוזה או אופציה, חודש לפני מועד ההודעה, וביום מועד ההודעה. הבדיקה נעשית פעם ביום בבוקר.</p>';
+    if (!isStandalone() && installEvt) html += `<p><button type="button" class="btn small" id="installBtn"><i class="ti ti-device-mobile-plus"></i> התקנה במסך הבית</button></p>`;
+    $('#pushGo').hidden = false; $('#pushGo').textContent = on ? 'רענון ההרשמה' : 'הפעלת התראות במכשיר הזה';
+  }
+  const emails = (S.settings.notifyEmails || []);
+  html += `<p class="sub">מיילים: ${emails.length ? emails.map(esc).join(', ') : 'לא הוגדרו. אפשר להוסיף ב"הגדרות".'}</p>`;
+  $('#pushBody').innerHTML = html;
+  $('#installBtn')?.addEventListener('click', async () => { installEvt.prompt(); installEvt = null; });
+  $('#pushDlg').showModal();
+};
+$('#pushGo').onclick = async () => {
+  try {
+    if (!swReg) await registerSW();
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('ההתראות לא אושרו'); return; }
+    let sub = await swReg.pushManager.getSubscription();
+    if (!sub) sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+    const json = sub.toJSON();
+    const entry = { endpoint: json.endpoint, keys: json.keys, email: Store.user?.email || 'demo', ua: navigator.userAgent.slice(0, 160), at: new Date().toISOString() };
+    const id = 's' + hashStr(json.endpoint);
+    if (DEMO) toast('מצב הדגמה: ההרשמה לא נשמרה בענן');
+    else await Store.db.collection(COL).doc('_push').set({ subs: { [id]: entry } }, { merge: true });
+    $('#pushDlg').close(); toast('ההתראות הופעלו במכשיר הזה');
+  } catch (e) { console.error(e); toast('הפעלת ההתראות נכשלה: ' + e.message, 5000); }
+};
 
 // ---------- הפעלה ----------
 (async function boot() {
@@ -746,8 +838,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => rend
   }
   $('#login').hidden = true; $('#app').hidden = false;
   renderColPick();
-  const t = lsGet('rentals-tab'); if (t) $(`.tabs button[data-tab="${t}"]`)?.click();
   renderAll();
+  goTab(TAB_TITLES[lsGet('rentals-tab')] ? lsGet('rentals-tab') : 'overview');
+  if (new URLSearchParams(location.search).get('tab') in TAB_TITLES) goTab(new URLSearchParams(location.search).get('tab'));
+  registerSW();
   if (!S.props.length) toast('אין עדיין נתונים. לחץ "ייבוא Excel" כדי לטעון את קובץ השכירויות.', 6000);
   checkCpi(false);
 })();

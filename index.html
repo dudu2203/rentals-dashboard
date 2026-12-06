@@ -2,10 +2,19 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>שכירויות נכסים</title>
+<meta name="theme-color" content="#1e2a4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="שכירויות">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,6 +22,7 @@
 <!-- מסך התחברות -->
 <section id="login" class="login" hidden>
   <form id="loginForm" class="login-card">
+    <div class="login-logo"><i class="ti ti-building-store"></i></div>
     <h1>שכירויות נכסים</h1>
     <p class="muted">התחברות עם המשתמש של מערכת בקרת המזומנים</p>
     <label>מייל<input id="loginEmail" type="email" autocomplete="username" required></label>
@@ -22,111 +32,124 @@
   </form>
 </section>
 
-<div id="app" hidden>
-  <header class="top">
-    <div class="brand">
-      <h1>שכירויות נכסים</h1>
-      <span id="modeTag" class="tag"></span>
-    </div>
-    <div id="cpiChip" class="cpi-chip" title="מדד המחירים לצרכן — נבדק אוטומטית פעם בחודש"></div>
-    <div class="actions">
-      <button class="btn" id="btnAdd">+ נכס</button>
-      <button class="btn" id="btnImport">ייבוא Excel</button>
-      <button class="btn" id="btnExport">ייצוא Excel</button>
-      <button class="btn ghost" id="btnSettings" aria-label="הגדרות">הגדרות</button>
-      <button class="btn ghost" id="btnLogout">יציאה</button>
-      <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
-    </div>
-  </header>
+<div id="app" class="shell" hidden>
+  <aside class="side">
+    <div class="side-brand"><span class="logo"><i class="ti ti-building-store"></i></span><span>שכירויות</span></div>
+    <nav class="side-nav" role="tablist">
+      <button role="tab" data-tab="overview" class="on"><i class="ti ti-layout-dashboard"></i><span>סקירה</span></button>
+      <button role="tab" data-tab="props"><i class="ti ti-building"></i><span>נכסים</span></button>
+      <button role="tab" data-tab="alerts"><i class="ti ti-bell"></i><span>התראות</span><b id="alertBadge" class="badge" hidden></b></button>
+      <button role="tab" data-tab="cpi"><i class="ti ti-trending-up"></i><span>הצמדה למדד</span></button>
+    </nav>
+    <div class="side-cpi" id="cpiChip"></div>
+    <div class="side-foot"><span id="modeTag" class="tag"></span></div>
+  </aside>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="overview" class="on">סקירה</button>
-    <button role="tab" data-tab="props">נכסים</button>
-    <button role="tab" data-tab="alerts">התראות <span id="alertBadge" class="badge" hidden></span></button>
-    <button role="tab" data-tab="cpi">הצמדה למדד</button>
-  </nav>
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="pageTitle">סקירה</h1>
+        <p class="crumb" id="pageSub"></p>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btnAdd"><i class="ti ti-plus"></i><span>נכס</span></button>
+        <button class="btn icon" id="btnImport" title="ייבוא מ-Excel" aria-label="ייבוא מ-Excel"><i class="ti ti-file-upload"></i></button>
+        <button class="btn icon" id="btnExport" title="ייצוא ל-Excel" aria-label="ייצוא ל-Excel"><i class="ti ti-file-download"></i></button>
+        <button class="btn icon" id="btnPush" title="התראות לטלפון" aria-label="התראות לטלפון"><i class="ti ti-bell-ringing"></i></button>
+        <button class="btn icon" id="btnSettings" title="הגדרות" aria-label="הגדרות"><i class="ti ti-settings"></i></button>
+        <button class="btn icon" id="btnLogout" title="יציאה" aria-label="יציאה"><i class="ti ti-logout"></i></button>
+        <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
+      </div>
+    </header>
 
-  <div class="filters">
-    <input id="fSearch" type="search" placeholder="חיפוש: סניף, שם, כתובת, משכיר…">
-    <select id="fCity"><option value="">כל הערים</option></select>
-    <select id="fStatus"><option value="">כל הסטטוסים</option></select>
-    <select id="fPay"><option value="">כל אופני התשלום</option></select>
-    <select id="fNotice"><option value="">כל סוגי האופציה</option></select>
-    <button class="btn ghost small" id="fClear">נקה</button>
-    <span id="fCount" class="muted"></span>
+    <div class="filters">
+      <div class="search"><i class="ti ti-search"></i><input id="fSearch" type="search" placeholder="חיפוש סניף, שם, כתובת או משכיר"></div>
+      <select id="fCity"><option value="">כל הערים</option></select>
+      <select id="fStatus"><option value="">כל הסטטוסים</option></select>
+      <select id="fPay"><option value="">כל אופני התשלום</option></select>
+      <select id="fNotice"><option value="">כל סוגי האופציה</option></select>
+      <button class="btn ghost small" id="fClear"><i class="ti ti-filter-off"></i> נקה</button>
+      <span id="fCount" class="muted"></span>
+    </div>
+
+    <main>
+      <!-- סקירה -->
+      <section id="tab-overview" class="tab on">
+        <div class="kpis" id="kpis"></div>
+        <div class="card">
+          <div class="card-head">
+            <div><h3><i class="ti ti-timeline"></i> ציר זמן חוזים</h3><p class="sub">כחול: תקופת חוזה · צהוב: תקופת אופציה · הקו האדום: היום · נקודה: מועד אחרון להודעה</p></div>
+            <select id="tlSort" aria-label="מיון ציר הזמן"><option value="end">לפי סיום קרוב</option><option value="branch">לפי סניף</option></select>
+          </div>
+          <div id="timeline" class="timeline"></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><div class="card-head"><div><h3><i class="ti ti-alarm"></i> הדבר הבא לטפל בו</h3><p class="sub">ההתראות הדחופות ביותר</p></div><button class="btn ghost small" data-goto="alerts">לכל ההתראות</button></div><div id="nextUp"></div></div>
+          <div class="card"><h3><i class="ti ti-map-pin"></i> עלות חודשית לפי עיר</h3><p class="sub">שכירות מעודכנת למדד + דמי ניהול</p><div class="chart-box" id="boxCity"><canvas id="chCity"></canvas></div></div>
+          <div class="card"><h3><i class="ti ti-calendar-stats"></i> סיומי חוזים ואופציות לפי שנה</h3><p class="sub">מספר נכסים שתקופתם מסתיימת בכל שנה</p><div class="chart-box"><canvas id="chYears"></canvas></div></div>
+          <div class="card"><h3><i class="ti ti-ruler-measure"></i> שכירות למ"ר לפי סניף</h3><p class="sub">₪ לחודש לכל מ"ר של השטח העיקרי, בלי גלריה. הקו המקווקו הוא הממוצע.</p><div class="chart-box" id="boxSqm"><canvas id="chSqm"></canvas></div></div>
+          <div class="card"><h3><i class="ti ti-credit-card"></i> אופן תשלום</h3><p class="sub">מספר נכסים</p><div class="chart-box short"><canvas id="chPay"></canvas></div></div>
+          <div class="card"><h3><i class="ti ti-file-certificate"></i> הודעת אופציה</h3><p class="sub">חיובית: צריך להודיע כדי לממש. שלילית: האופציה מתחדשת אוטומטית, אלא אם מודיעים שלא.</p><div id="noticeSplit" class="split"></div></div>
+        </div>
+      </section>
+
+      <!-- נכסים -->
+      <section id="tab-props" class="tab">
+        <div class="table-tools">
+          <details class="colpick"><summary class="btn ghost small"><i class="ti ti-columns"></i> עמודות</summary><div id="colPick"></div></details>
+          <span class="muted">לחיצה על שורה פותחת עריכה · לחיצה על כותרת ממיינת</span>
+        </div>
+        <div class="table-wrap"><table id="propTable" class="tbl"></table></div>
+      </section>
+
+      <!-- התראות -->
+      <section id="tab-alerts" class="tab">
+        <div class="alert-tools">
+          <label class="chk"><input type="checkbox" id="aShowAll"> הצג גם אירועים רחוקים</label>
+          <label class="chk"><input type="checkbox" id="aShowExpired" checked> הצג חוזים שפגו</label>
+        </div>
+        <div id="alertsList"></div>
+        <h3 class="mt"><i class="ti ti-alert-triangle"></i> נתונים חסרים או חשודים</h3>
+        <div id="issuesList"></div>
+      </section>
+
+      <!-- מדד -->
+      <section id="tab-cpi" class="tab">
+        <div class="kpis" id="cpiKpis"></div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3><i class="ti ti-trending-up"></i> שכירות מעודכנת לפי מדד המחירים לצרכן</h3>
+              <p class="sub" id="cpiExplain"></p>
+            </div>
+            <button class="btn" id="btnCpiCheck"><i class="ti ti-refresh"></i> בדוק מדד עכשיו</button>
+          </div>
+          <div class="bulk">
+            <span>שינוי לכל הנכסים המסוננים:</span>
+            <label>מדד בסיס <input type="month" id="bulkBase"></label>
+            <button class="btn small" id="bulkBaseApply">החל</button>
+            <label>תדירות <select id="bulkFreq"><option value="monthly">חודשי</option><option value="quarterly">רבעוני</option><option value="yearly">שנתי</option></select></label>
+            <button class="btn small" id="bulkFreqApply">החל</button>
+          </div>
+          <div class="table-wrap"><table id="cpiTable" class="tbl"></table></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h3>מדד המחירים לצרכן, 36 חודשים אחרונים</h3><p class="sub">משורשר לבסיס הנוכחי</p><div class="chart-box short"><canvas id="chCpi"></canvas></div></div>
+          <div class="card"><h3>היסטוריית מדדים</h3><p class="sub" id="cpiCheckedAt"></p><div class="table-wrap short"><table id="cpiHist" class="tbl compact"></table></div></div>
+        </div>
+      </section>
+    </main>
   </div>
-
-  <main>
-    <!-- סקירה -->
-    <section id="tab-overview" class="tab on">
-      <div class="kpis" id="kpis"></div>
-      <div class="grid2">
-        <div class="card"><h3>עלות חודשית לפי עיר</h3><p class="sub">שכירות מעודכנת למדד + דמי ניהול</p><div class="chart-box" id="boxCity"><canvas id="chCity"></canvas></div></div>
-        <div class="card"><h3>סיומי חוזים ואופציות לפי שנה</h3><p class="sub">מספר נכסים שתקופתם מסתיימת בכל שנה</p><div class="chart-box"><canvas id="chYears"></canvas></div></div>
-        <div class="card"><h3>שכירות למ"ר לפי סניף</h3><p class="sub">₪ לחודש לכל מ"ר של השטח העיקרי, בלי גלריה. הקו המקווקו הוא הממוצע.</p><div class="chart-box" id="boxSqm"><canvas id="chSqm"></canvas></div></div>
-        <div class="card"><h3>אופן תשלום</h3><p class="sub">מספר נכסים</p><div class="chart-box short"><canvas id="chPay"></canvas></div>
-          <h3 class="mt">אופציה: הודעה חיובית או שלילית</h3><p class="sub">חיובית: צריך להודיע כדי לממש. שלילית: האופציה מתחדשת אוטומטית, אלא אם מודיעים שלא.</p><div id="noticeSplit" class="split"></div></div>
-      </div>
-    </section>
-
-    <!-- נכסים -->
-    <section id="tab-props" class="tab">
-      <div class="table-tools">
-        <details class="colpick"><summary class="btn ghost small">עמודות</summary><div id="colPick"></div></details>
-        <span class="muted">לחיצה על שורה פותחת עריכה · לחיצה על כותרת ממיינת</span>
-      </div>
-      <div class="table-wrap"><table id="propTable" class="tbl"></table></div>
-    </section>
-
-    <!-- התראות -->
-    <section id="tab-alerts" class="tab">
-      <div class="alert-tools">
-        <label class="chk"><input type="checkbox" id="aShowAll"> הצג גם אירועים רחוקים</label>
-        <label class="chk"><input type="checkbox" id="aShowExpired" checked> הצג חוזים שפגו</label>
-      </div>
-      <div id="alertsList"></div>
-      <h3 class="mt">נתונים חסרים או חשודים</h3>
-      <div id="issuesList"></div>
-    </section>
-
-    <!-- מדד -->
-    <section id="tab-cpi" class="tab">
-      <div class="kpis" id="cpiKpis"></div>
-      <div class="card">
-        <div class="row-between">
-          <div>
-            <h3>שכירות מעודכנת לפי מדד המחירים לצרכן</h3>
-            <p class="sub" id="cpiExplain"></p>
-          </div>
-          <div class="row">
-            <button class="btn" id="btnCpiCheck">בדוק מדד עכשיו</button>
-          </div>
-        </div>
-        <div class="bulk">
-          <span>שינוי לכל הנכסים המסוננים:</span>
-          <label>מדד בסיס <input type="month" id="bulkBase"></label>
-          <button class="btn small" id="bulkBaseApply">החל</button>
-          <label>תדירות <select id="bulkFreq"><option value="monthly">חודשי</option><option value="quarterly">רבעוני</option><option value="yearly">שנתי</option></select></label>
-          <button class="btn small" id="bulkFreqApply">החל</button>
-        </div>
-        <div class="table-wrap"><table id="cpiTable" class="tbl"></table></div>
-      </div>
-      <div class="grid2">
-        <div class="card"><h3>מדד המחירים לצרכן — 36 חודשים אחרונים</h3><p class="sub">משורשר לבסיס הנוכחי</p><div class="chart-box short"><canvas id="chCpi"></canvas></div></div>
-        <div class="card"><h3>היסטוריית מדדים</h3><p class="sub" id="cpiCheckedAt"></p><div class="table-wrap short"><table id="cpiHist" class="tbl compact"></table></div></div>
-      </div>
-    </section>
-  </main>
 </div>
 
 <!-- חלון עריכה -->
 <dialog id="editor" class="modal">
   <form method="dialog" id="editorForm">
-    <header class="modal-head"><h2 id="edTitle">עריכת נכס</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <header class="modal-head"><h2 id="edTitle">עריכת נכס</h2><button class="x" value="cancel" aria-label="סגור"><i class="ti ti-x"></i></button></header>
     <div id="edIssues"></div>
     <div id="edBody" class="ed-body"></div>
     <footer class="modal-foot">
-      <button class="btn danger" type="button" id="edDelete">מחיקת נכס</button>
+      <button class="btn danger" type="button" id="edDelete"><i class="ti ti-trash"></i> מחיקה</button>
       <span class="grow"></span>
       <button class="btn ghost" value="cancel">ביטול</button>
       <button class="btn primary" type="button" id="edSave">שמירה</button>
@@ -137,31 +160,42 @@
 <!-- הגדרות -->
 <dialog id="settings" class="modal narrow">
   <form method="dialog">
-    <header class="modal-head"><h2>הגדרות</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <header class="modal-head"><h2>הגדרות</h2><button class="x" value="cancel" aria-label="סגור"><i class="ti ti-x"></i></button></header>
     <div class="ed-body">
+      <fieldset><legend>התראות</legend>
+        <label>להתחיל להתריע (חודשים לפני סיום חוזה או אופציה) <input type="number" id="sMonths" min="1" max="36"></label>
+        <label>דחוף: פחות מ- (ימים) <input type="number" id="sWarn" min="1"></label>
+        <label class="wide">מיילים לקבלת התראות (מופרדים בפסיק)<textarea id="sEmails" rows="2" placeholder="name@company.co.il, other@company.co.il" dir="ltr"></textarea></label>
+        <p class="sub wide">ההתראות לטלפון ולמייל נשלחות פעם ביום: 12 חודשים לפני הסיום, חודש לפני מועד ההודעה, וביום מועד ההודעה.</p>
+      </fieldset>
       <fieldset><legend>מדד בסיס ברירת מחדל</legend>
         <p class="sub">לנכס שלא נקבע לו מדד בסיס משלו</p>
         <label class="chk"><input type="radio" name="sBase" value="file"> חודש קבוע לכל הנכסים</label>
         <label>חודש המדד <input type="month" id="sFileYm"></label>
-        <label class="chk"><input type="radio" name="sBase" value="indexDate"> המדד שהיה ידוע ב"ת. הצמדה" של כל נכס</label>
+        <label class="chk wide"><input type="radio" name="sBase" value="indexDate"> המדד שהיה ידוע ב"ת. הצמדה" של כל נכס</label>
       </fieldset>
       <fieldset><legend>ברירות מחדל להצמדה</legend>
         <label>תדירות עדכון <select id="sFreq"><option value="monthly">חודשי</option><option value="quarterly">רבעוני</option><option value="yearly">שנתי</option></select></label>
         <label class="chk"><input type="checkbox" id="sFloor"> רצפה: השכירות לא יורדת מתחת לבסיס</label>
-      </fieldset>
-      <fieldset><legend>התראות</legend>
-        <label>להתחיל להתריע (חודשים לפני סיום חוזה או אופציה) <input type="number" id="sMonths" min="1" max="36"></label>
-        <label>דחוף: פחות מ- (ימים) <input type="number" id="sWarn" min="1"></label>
       </fieldset>
     </div>
     <footer class="modal-foot"><span class="grow"></span><button class="btn ghost" value="cancel">ביטול</button><button class="btn primary" type="button" id="sSave">שמירה</button></footer>
   </form>
 </dialog>
 
+<!-- התראות לטלפון -->
+<dialog id="pushDlg" class="modal narrow">
+  <form method="dialog">
+    <header class="modal-head"><h2>התראות לטלפון</h2><button class="x" value="cancel" aria-label="סגור"><i class="ti ti-x"></i></button></header>
+    <div class="ed-body" id="pushBody"></div>
+    <footer class="modal-foot"><span class="grow"></span><button class="btn ghost" value="cancel">סגירה</button><button class="btn primary" type="button" id="pushGo">הפעלת התראות במכשיר הזה</button></footer>
+  </form>
+</dialog>
+
 <!-- אישור ייבוא -->
 <dialog id="importDlg" class="modal narrow">
   <form method="dialog">
-    <header class="modal-head"><h2>ייבוא מ-Excel</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <header class="modal-head"><h2>ייבוא מ-Excel</h2><button class="x" value="cancel" aria-label="סגור"><i class="ti ti-x"></i></button></header>
     <div class="ed-body" id="importBody"></div>
     <footer class="modal-foot"><span class="grow"></span><button class="btn ghost" value="cancel">ביטול</button><button class="btn primary" type="button" id="importGo">ייבוא</button></footer>
   </form>
@@ -172,6 +206,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="parse.js"></script>
+<script src="alerts-core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

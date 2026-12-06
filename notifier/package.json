@@ -1,0 +1,10 @@
+{
+  "name": "rentals-notifier",
+  "private": true,
+  "type": "module",
+  "description": "בדיקה יומית ושליחת התראות Push ומייל",
+  "dependencies": {
+    "nodemailer": "6.9.16",
+    "web-push": "3.6.7"
+  }
+}
