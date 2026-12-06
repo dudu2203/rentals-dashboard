@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שכירויות נכסים</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- מסך התחברות -->
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="login-card">
+    <h1>שכירויות נכסים</h1>
+    <p class="muted">התחברות עם המשתמש של מערכת בקרת המזומנים</p>
+    <label>מייל<input id="loginEmail" type="email" autocomplete="username" required></label>
+    <label>סיסמה<input id="loginPass" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">כניסה</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <h1>שכירויות נכסים</h1>
+      <span id="modeTag" class="tag"></span>
+    </div>
+    <div id="cpiChip" class="cpi-chip" title="מדד המחירים לצרכן — נבדק אוטומטית פעם בחודש"></div>
+    <div class="actions">
+      <button class="btn" id="btnAdd">+ נכס</button>
+      <button class="btn" id="btnImport">ייבוא Excel</button>
+      <button class="btn" id="btnExport">ייצוא Excel</button>
+      <button class="btn ghost" id="btnSettings" aria-label="הגדרות">הגדרות</button>
+      <button class="btn ghost" id="btnLogout">יציאה</button>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="overview" class="on">סקירה</button>
+    <button role="tab" data-tab="props">נכסים</button>
+    <button role="tab" data-tab="alerts">התראות <span id="alertBadge" class="badge" hidden></span></button>
+    <button role="tab" data-tab="cpi">הצמדה למדד</button>
+  </nav>
+
+  <div class="filters">
+    <input id="fSearch" type="search" placeholder="חיפוש: סניף, שם, כתובת, משכיר…">
+    <select id="fCity"><option value="">כל הערים</option></select>
+    <select id="fStatus"><option value="">כל הסטטוסים</option></select>
+    <select id="fPay"><option value="">כל אופני התשלום</option></select>
+    <select id="fNotice"><option value="">כל סוגי האופציה</option></select>
+    <button class="btn ghost small" id="fClear">נקה</button>
+    <span id="fCount" class="muted"></span>
+  </div>
+
+  <main>
+    <!-- סקירה -->
+    <section id="tab-overview" class="tab on">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>עלות חודשית לפי עיר</h3><p class="sub">שכירות מעודכנת למדד + דמי ניהול</p><div class="chart-box" id="boxCity"><canvas id="chCity"></canvas></div></div>
+        <div class="card"><h3>סיומי חוזים ואופציות לפי שנה</h3><p class="sub">מספר נכסים שתקופתם מסתיימת בכל שנה</p><div class="chart-box"><canvas id="chYears"></canvas></div></div>
+        <div class="card"><h3>שכירות למ"ר לפי סניף</h3><p class="sub">₪ לחודש לכל מ"ר של השטח העיקרי, בלי גלריה. הקו המקווקו הוא הממוצע.</p><div class="chart-box" id="boxSqm"><canvas id="chSqm"></canvas></div></div>
+        <div class="card"><h3>אופן תשלום</h3><p class="sub">מספר נכסים</p><div class="chart-box short"><canvas id="chPay"></canvas></div>
+          <h3 class="mt">אופציה: הודעה חיובית או שלילית</h3><p class="sub">חיובית: צריך להודיע כדי לממש. שלילית: האופציה מתחדשת אוטומטית, אלא אם מודיעים שלא.</p><div id="noticeSplit" class="split"></div></div>
+      </div>
+    </section>
+
+    <!-- נכסים -->
+    <section id="tab-props" class="tab">
+      <div class="table-tools">
+        <details class="colpick"><summary class="btn ghost small">עמודות</summary><div id="colPick"></div></details>
+        <span class="muted">לחיצה על שורה פותחת עריכה · לחיצה על כותרת ממיינת</span>
+      </div>
+      <div class="table-wrap"><table id="propTable" class="tbl"></table></div>
+    </section>
+
+    <!-- התראות -->
+    <section id="tab-alerts" class="tab">
+      <div class="alert-tools">
+        <label class="chk"><input type="checkbox" id="aShowAll"> הצג גם אירועים רחוקים</label>
+        <label class="chk"><input type="checkbox" id="aShowExpired" checked> הצג חוזים שפגו</label>
+      </div>
+      <div id="alertsList"></div>
+      <h3 class="mt">נתונים חסרים או חשודים</h3>
+      <div id="issuesList"></div>
+    </section>
+
+    <!-- מדד -->
+    <section id="tab-cpi" class="tab">
+      <div class="kpis" id="cpiKpis"></div>
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h3>שכירות מעודכנת לפי מדד המחירים לצרכן</h3>
+            <p class="sub" id="cpiExplain"></p>
+          </div>
+          <div class="row">
+            <button class="btn" id="btnCpiCheck">בדוק מדד עכשיו</button>
+          </div>
+        </div>
+        <div class="bulk">
+          <span>שינוי לכל הנכסים המסוננים:</span>
+          <label>מדד בסיס <input type="month" id="bulkBase"></label>
+          <button class="btn small" id="bulkBaseApply">החל</button>
+          <label>תדירות <select id="bulkFreq"><option value="monthly">חודשי</option><option value="quarterly">רבעוני</option><option value="yearly">שנתי</option></select></label>
+          <button class="btn small" id="bulkFreqApply">החל</button>
+        </div>
+        <div class="table-wrap"><table id="cpiTable" class="tbl"></table></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>מדד המחירים לצרכן — 36 חודשים אחרונים</h3><p class="sub">משורשר לבסיס הנוכחי</p><div class="chart-box short"><canvas id="chCpi"></canvas></div></div>
+        <div class="card"><h3>היסטוריית מדדים</h3><p class="sub" id="cpiCheckedAt"></p><div class="table-wrap short"><table id="cpiHist" class="tbl compact"></table></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- חלון עריכה -->
+<dialog id="editor" class="modal">
+  <form method="dialog" id="editorForm">
+    <header class="modal-head"><h2 id="edTitle">עריכת נכס</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <div id="edIssues"></div>
+    <div id="edBody" class="ed-body"></div>
+    <footer class="modal-foot">
+      <button class="btn danger" type="button" id="edDelete">מחיקת נכס</button>
+      <span class="grow"></span>
+      <button class="btn ghost" value="cancel">ביטול</button>
+      <button class="btn primary" type="button" id="edSave">שמירה</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- הגדרות -->
+<dialog id="settings" class="modal narrow">
+  <form method="dialog">
+    <header class="modal-head"><h2>הגדרות</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <div class="ed-body">
+      <fieldset><legend>מדד בסיס ברירת מחדל</legend>
+        <p class="sub">לנכס שלא נקבע לו מדד בסיס משלו</p>
+        <label class="chk"><input type="radio" name="sBase" value="file"> חודש קבוע לכל הנכסים</label>
+        <label>חודש המדד <input type="month" id="sFileYm"></label>
+        <label class="chk"><input type="radio" name="sBase" value="indexDate"> המדד שהיה ידוע ב"ת. הצמדה" של כל נכס</label>
+      </fieldset>
+      <fieldset><legend>ברירות מחדל להצמדה</legend>
+        <label>תדירות עדכון <select id="sFreq"><option value="monthly">חודשי</option><option value="quarterly">רבעוני</option><option value="yearly">שנתי</option></select></label>
+        <label class="chk"><input type="checkbox" id="sFloor"> רצפה: השכירות לא יורדת מתחת לבסיס</label>
+      </fieldset>
+      <fieldset><legend>התראות</legend>
+        <label>דחוף: פחות מ- (ימים) <input type="number" id="sWarn" min="1"></label>
+      </fieldset>
+    </div>
+    <footer class="modal-foot"><span class="grow"></span><button class="btn ghost" value="cancel">ביטול</button><button class="btn primary" type="button" id="sSave">שמירה</button></footer>
+  </form>
+</dialog>
+
+<!-- אישור ייבוא -->
+<dialog id="importDlg" class="modal narrow">
+  <form method="dialog">
+    <header class="modal-head"><h2>ייבוא מ-Excel</h2><button class="x" value="cancel" aria-label="סגור">×</button></header>
+    <div class="ed-body" id="importBody"></div>
+    <footer class="modal-foot"><span class="grow"></span><button class="btn ghost" value="cancel">ביטול</button><button class="btn primary" type="button" id="importGo">ייבוא</button></footer>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="parse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
